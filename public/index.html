@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Multiplayer Tag Game</title>
+  <style>
+    body {
+      margin: 0;
+      background: #222;
+      overflow: hidden;
+      font-family: Arial, sans-serif;
+      color: white;
+      text-align: center;
+      user-select: none;
+    }
+    canvas {
+      display: block;
+      margin: 20px auto;
+      background: #444;
+      border: 3px solid #666;
+      border-radius: 10px;
+    }
+    #status {
+      margin-top: -10px;
+      font-size: 20px;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+  <h1>Multiplayer Tag Game</h1>
+  <canvas id="gameCanvas" width="600" height="600"></canvas>
+  <div id="status">Connecting...</div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const radius = 15;
+    const speed = 4;
+
+    let players = {};
+    let itPlayerId = null;
+    let myId = null;
+
+    const keys = {};
+    window.addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+    window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+
+    // Update status text
+    function updateStatus() {
+      if (myId === itPlayerId) {
+        statusDiv.textContent = 'You are IT! Tag someone!';
+      } else {
+        statusDiv.textContent = 'Run! Avoid the player who is IT.';
+      }
+    }
+    const statusDiv = document.getElementById('status');
+
+    socket.on('connect', () => {
+      myId = socket.id;
+    });
+
+    socket.on('currentState', data => {
+      players = data.players;
+      itPlayerId = data.itPlayerId;
+      updateStatus();
+    });
+
+    socket.on('newPlayer', data => {
+      players[data.id] = data.player;
+    });
+
+    socket.on('playerMoved', data => {
+      if (players[data.id]) {
+        players[data.id].x = data.x;
+        players[data.id].y = data.y;
+      }
+    });
+
+    socket.on('playerDisconnected', id => {
+      delete players[id];
+    });
+
+    socket.on('itChanged', newItId => {
+      itPlayerId = newItId;
+      updateStatus();
+    });
+
+    function gameLoop() {
+      update();
+      draw();
+      requestAnimationFrame(gameLoop);
+    }
+
+    function update() {
+      if (!myId || !players[myId]) return;
+
+      let p = players[myId];
+
+      if (keys['w'] || keys['arrowup']) p.y -= speed;
+      if (keys['s'] || keys['arrowdown']) p.y += speed;
+      if (keys['a'] || keys['arrowleft']) p.x -= speed;
+      if (keys['d'] || keys['arrowright']) p.x += speed;
+
+      // Clamp inside canvas
+      p.x = Math.min(canvas.width - radius, Math.max(radius, p.x));
+      p.y = Math.min(canvas.height - radius, Math.max(radius, p.y));
+
+      socket.emit('playerMovement', { x: p.x, y: p.y });
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      for (const [id, p] of Object.entries(players)) {
+        ctx.beginPath();
+        ctx.fillStyle = (id === itPlayerId) ? 'red' : p.color;
+        ctx.shadowColor = (id === itPlayerId) ? 'orange' : 'transparent';
+        ctx.shadowBlur = (id === itPlayerId) ? 15 : 0;
+        ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.closePath();
+
+        // Draw labels
+        ctx.fillStyle = 'white';
+        ctx.font = '12px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText(id === myId ? 'You' : id.substring(0, 4), p.x, p.y - radius - 10);
+      }
+    }
+
+    gameLoop();
+  </script>
+</body>
+</html>
